@@ -1,0 +1,36 @@
+# Assina e publica o boletim de avisos do MedPronto.
+# Roda quando algo muda em fonte/ ou rascunhos/ (aprovação, rascunho novo do monitor) e de 3 em 3 horas
+# (para soltar os avisos preliminares no prazo). A chave fica só no segredo AVISOS_CHAVE_PRIVADA.
+name: Assinar boletim
+on:
+  push:
+    branches: [main]
+    paths: ["fonte/**", "rascunhos/**", "ferramentas/**", ".github/workflows/boletim.yml"]
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: boletim
+  cancel-in-progress: false
+jobs:
+  assinar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Montar e assinar
+        run: node ferramentas/boletim.mjs
+        env:
+          AVISOS_CHAVE_PRIVADA: ${{ secrets.AVISOS_CHAVE_PRIVADA }}
+      - name: Publicar
+        run: |
+          git config user.name "medpronto-boletim"
+          git config user.email "boletim@users.noreply.github.com"
+          git add avisos.json avisos.json.sig rascunhos
+          if git diff --cached --quiet; then echo "Sem mudanças."; exit 0; fi
+          git commit -m "Boletim assinado $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push

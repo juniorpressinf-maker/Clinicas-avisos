@@ -1,0 +1,14 @@
+{
+  "avisos": [
+    {
+      "id": "2026-12-17-boletim-ativado",
+      "severidade": "info",
+      "publico": "admin",
+      "orgao": "MedPronto",
+      "titulo": "Avisos de leis e normas ativados",
+      "texto": "A partir de agora o MedPronto recebe sozinho os avisos de mudanças de CFM/CRM, Anvisa, Ministério da Saúde, ITI e outros órgãos que afetam o uso do sistema. Avisos graves aparecem para todos ao entrar; os de atenção ficam no topo da tela.",
+      "o_que_fazer": "Nada. Os avisos aparecem aqui e em Avisos de normas no menu.",
+      "publicado_em": "2026-12-17"
+    }
+  ]
+}
