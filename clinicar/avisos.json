@@ -1,6 +1,23 @@
 {
   "formato": 1,
-  "serie": 1,
-  "emitido_em": "2026-12-19T14:18:25.246Z",
-  "avisos": []
+  "serie": 2,
+  "emitido_em": "2026-12-19T14:26:35.886Z",
+  "avisos": [
+    {
+      "id": "2026-12-11-cfm-2475",
+      "severidade": "atencao",
+      "publico": "todos",
+      "orgao": "CFM",
+      "norma": "Resolução CFM nº 2.475/2026",
+      "titulo": "CFM volta a exigir documento oficial com foto e CPF para emitir atestados e outros documentos médicos",
+      "texto": "Desde 11/12/2026 (Resolução CFM 2.475/2026, que revogou a 2.418/2024 e alterou o art. 3º da 2.381/2024), para emitir atestado, declaração, relatório ou laudo é obrigatório conferir documento oficial com foto do paciente e informar o CPF dele no documento. Acabou a exceção que aceitava só a certidão de nascimento para menores de 16 anos em pedido de benefício assistencial. Quando houver representante legal (menor de idade ou pessoa incapaz), ele também precisa ser identificado.",
+      "o_que_fazer": "Recepção: pedir documento com foto e CPF do paciente (e do responsável, quando houver) e conferir se o CPF está no cadastro antes de o médico emitir o documento. Médico: só emitir atestado/declaração com o CPF do paciente preenchido.",
+      "link": "https://news.cremerj.org.br/2026/12/11/cfm-retoma-exigencia-de-documento-com-foto-para-emissao-de-documentos-medicos/",
+      "publicado_em": "2026-12-11",
+      "vigencia_em": "2026-12-11",
+      "prazo": null,
+      "resolvido_por": null,
+      "acoes": []
+    }
+  ]
 }
