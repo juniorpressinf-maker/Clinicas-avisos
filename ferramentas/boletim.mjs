@@ -1,11 +1,18 @@
-// Monta e assina o boletim de avisos do MedPronto. Roda no GitHub Actions (.github/workflows/boletim.yml).
+// Monta e assina os boletins de avisos do MedPronto e do CliniCar. Roda no GitHub Actions (.github/workflows/boletim.yml).
 // A chave privada fica SÓ no segredo do repositório (AVISOS_CHAVE_PRIVADA); ninguém precisa guardá-la.
 //
 // Entradas:
 //   fonte/avisos.json      — avisos APROVADOS pelo Junior ({ "avisos": [...] })
 //   rascunhos/<id>.json    — avisos que o monitor de normas preparou e ainda não foram aprovados:
 //                            { "aviso": {...}, "relatado_em": "AAAA-MM-DD", "descartado": false }
-// Saída (publicada): avisos.json + avisos.json.sig (lidos pelas clínicas a cada 6 h).
+// Saída (publicada), lida pelas clínicas a cada 6 h:
+//   avisos.json + avisos.json.sig                  — MedPronto (igual a antes)
+//   clinicar/avisos.json + clinicar/avisos.json.sig — CliniCar (série própria, mesma chave)
+//
+// Para qual sistema vai cada aviso: campo opcional "sistemas": ["medpronto"], ["clinicar"] ou os dois.
+// Sem o campo = só MedPronto (como sempre foi). O campo não sai no arquivo publicado.
+// Cada sistema tem as suas regras: o MedPronto aceita publico todos|medicos|admin; o CliniCar aceita
+// também o conselho (crm, cro, crp, crefito, crfa, crn, prescreve) e o recurso assinatura_atestado.
 //
 // Preliminar automático: rascunho sem resposta há 3 dias (1 dia se a norma vale em menos de 7 dias)
 // sai como ATENÇÃO "[Preliminar]", sem ações (não bloqueia nada). Quando aprovado, a versão final
@@ -19,29 +26,72 @@ const RAIZ = process.env.BOLETIM_RAIZ || process.cwd();
 const FONTE = path.join(RAIZ, "fonte", "avisos.json");
 const RASCUNHOS = path.join(RAIZ, "rascunhos");
 const SAIDA = path.join(RAIZ, "avisos.json");
+const SAIDA_CLINICAR = path.join(RAIZ, "clinicar", "avisos.json");
 const DIA = 86_400_000;
 const agora = new Date(process.env.BOLETIM_AGORA || Date.now());
 
 const SEV = ["grave", "atencao", "info"];
-const PUB = ["todos", "medicos", "admin"];
-const RECURSOS = ["assinatura_receita", "receita_controlada", "sncr_numeros", "whatsapp_documentos"];
+const SISTEMAS = ["medpronto", "clinicar"];
+const REGRAS = {
+  medpronto: {
+    pub: ["todos", "medicos", "admin"],
+    recursos: ["assinatura_receita", "receita_controlada", "sncr_numeros", "whatsapp_documentos"],
+    conselhos: false,
+  },
+  clinicar: {
+    pub: ["todos", "admin", "medicos", "crm", "cro", "crp", "crefito", "crfa", "crn", "prescreve"],
+    recursos: ["assinatura_receita", "assinatura_atestado", "receita_controlada", "sncr_numeros", "whatsapp_documentos"],
+    conselhos: true,
+  },
+};
+const CONSELHOS = ["CRM", "CRO", "CRP", "CREFITO", "CRFA", "CRN"];
 const CONFIGS = ["sncr_api_treinamento", "sncr_api_producao"];
 
+/** Para quais sistemas vai o aviso (sem o campo = só MedPronto, como sempre foi). */
+export function sistemasDoAviso(a) {
+  return Array.isArray(a?.sistemas) && a.sistemas.length ? a.sistemas : ["medpronto"];
+}
+
+/** O aviso como sai no arquivo publicado: sem o campo "sistemas". */
+function semSistemas(a) {
+  if (!("sistemas" in a)) return a;
+  const { sistemas: _s, ...resto } = a;
+  return resto;
+}
+
 export function conferirAviso(a, q = `aviso ${a?.id ?? "sem id"}`) {
+  const p = [];
+  if (a.sistemas !== undefined) {
+    if (!Array.isArray(a.sistemas) || !a.sistemas.length || a.sistemas.some((x) => !SISTEMAS.includes(x))) {
+      p.push(`${q}: sistemas = lista com ${SISTEMAS.join(" e/ou ")}`);
+      return p;
+    }
+  }
+  for (const sis of sistemasDoAviso(a)) p.push(...conferirNoSistema(a, sis, sistemasDoAviso(a).length > 1 ? `${q} (${sis})` : q));
+  return p;
+}
+
+function conferirNoSistema(a, sis, q) {
+  const R = REGRAS[sis];
   const p = [];
   if (!/^[a-z0-9][a-z0-9._-]{2,80}$/i.test(a.id ?? "")) p.push(`${q}: id inválido (letras, números, . _ -)`);
   if (String(a.id).startsWith("local.")) p.push(`${q}: id "local." é reservado`);
   if (!SEV.includes(a.severidade)) p.push(`${q}: severidade = grave | atencao | info`);
-  if (!PUB.includes(a.publico)) p.push(`${q}: publico = todos | medicos | admin`);
+  if (!R.pub.includes(a.publico)) p.push(`${q}: publico = ${R.pub.join(" | ")}`);
+  if (a.conselhos !== undefined) {
+    if (!R.conselhos) p.push(`${q}: "conselhos" só vale no CliniCar`);
+    else if (!Array.isArray(a.conselhos) || a.conselhos.some((c) => !CONSELHOS.includes(String(c).toUpperCase())))
+      p.push(`${q}: conselhos = lista com ${CONSELHOS.join(", ")}`);
+  }
   if (!a.orgao) p.push(`${q}: falta orgao`);
   if (!a.titulo || a.titulo.length > 160) p.push(`${q}: titulo obrigatório (até 160)`);
   if (typeof a.texto !== "string" || a.texto.length > 4000) p.push(`${q}: texto obrigatório (até 4000)`);
   if (a.link && !/^https?:\/\//.test(a.link)) p.push(`${q}: link tem de começar com http`);
   for (const ac of a.acoes ?? []) {
     if (ac.tipo === "bloquear") {
-      if (!RECURSOS.includes(ac.recurso) || !ac.mensagem) p.push(`${q}: bloquear precisa de recurso (${RECURSOS.join(", ")}) e mensagem`);
+      if (!R.recursos.includes(ac.recurso) || !ac.mensagem) p.push(`${q}: bloquear precisa de recurso (${R.recursos.join(", ")}) e mensagem`);
     } else if (ac.tipo === "desbloquear") {
-      if (!RECURSOS.includes(ac.recurso)) p.push(`${q}: desbloquear com recurso inválido`);
+      if (!R.recursos.includes(ac.recurso)) p.push(`${q}: desbloquear com recurso inválido`);
     } else if (ac.tipo === "config") {
       if (!CONFIGS.includes(ac.chave)) p.push(`${q}: config só aceita ${CONFIGS.join(", ")}`);
     } else p.push(`${q}: ação desconhecida ${ac.tipo}`);
@@ -123,7 +173,9 @@ export function montar() {
     ids.add(a.id);
   }
   if (problemas.length) throw new Error(`Corrija antes de publicar:\n - ${problemas.join("\n - ")}`);
-  return { avisos, rascunhosAlterados };
+  const doSistema = (sis) => avisos.filter((a) => sistemasDoAviso(a).includes(sis)).map(semSistemas);
+  // "avisos" continua sendo o do MedPronto (quem chamava montar() antes não muda).
+  return { avisos: doSistema("medpronto"), avisosClinicar: doSistema("clinicar"), rascunhosAlterados };
 }
 
 export function assinar(bytes, pem) {
@@ -138,19 +190,26 @@ function principal() {
   if (!pem || !pem.includes("PRIVATE KEY")) {
     throw new Error("Segredo AVISOS_CHAVE_PRIVADA não configurado no repositório (rode \"Publicar avisos.bat\" no PC uma vez).");
   }
-  const { avisos, rascunhosAlterados } = montar();
-  const atual = lerJson(SAIDA, null);
-  // Só gera série nova se algo mudou (a rotina roda de 3 em 3 horas).
-  if (atual && JSON.stringify(atual.avisos) === JSON.stringify(avisos) && fs.existsSync(`${SAIDA}.sig`)) {
-    console.log(`Nada mudou (boletim n.º ${atual.serie}).`);
-    return;
+  const { avisos, avisosClinicar, rascunhosAlterados } = montar();
+  publicar(SAIDA, avisos, pem, "MedPronto");
+  publicar(SAIDA_CLINICAR, avisosClinicar, pem, "CliniCar");
+  if (rascunhosAlterados.length) console.log(`Preliminares publicados: ${rascunhosAlterados.join(", ")}`);
+}
+
+/** Grava e assina um boletim. Só gera série nova se algo mudou (a rotina roda de 3 em 3 horas). */
+export function publicar(saida, avisos, pem, nome) {
+  const atual = lerJson(saida, null);
+  if (atual && JSON.stringify(atual.avisos) === JSON.stringify(avisos) && fs.existsSync(`${saida}.sig`)) {
+    console.log(`${nome}: nada mudou (boletim n.º ${atual.serie}).`);
+    return false;
   }
   const boletim = { formato: 1, serie: (Number(atual?.serie) || 0) + 1, emitido_em: agora.toISOString(), avisos };
   const bytes = Buffer.from(JSON.stringify(boletim, null, 2) + "\n", "utf8");
-  fs.writeFileSync(SAIDA, bytes);
-  fs.writeFileSync(`${SAIDA}.sig`, assinar(bytes, pem) + "\n");
-  console.log(`Boletim n.º ${boletim.serie} assinado: ${avisos.length} aviso(s).`);
-  if (rascunhosAlterados.length) console.log(`Preliminares publicados: ${rascunhosAlterados.join(", ")}`);
+  fs.mkdirSync(path.dirname(saida), { recursive: true });
+  fs.writeFileSync(saida, bytes);
+  fs.writeFileSync(`${saida}.sig`, assinar(bytes, pem) + "\n");
+  console.log(`${nome}: boletim n.º ${boletim.serie} assinado: ${avisos.length} aviso(s).`);
+  return true;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
